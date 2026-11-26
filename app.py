@@ -126,32 +126,72 @@ with right:
     st.subheader("📊 AI Analysis Result")
 
     if analyze and image is not None:
-        x = transform(image).unsqueeze(0)
+        try:
+            # Keep inference preprocessing identical to the validated pipeline.
+            x = transform(image).unsqueeze(0).to(DEVICE)
 
-        with torch.inference_mode():
-            probabilities = torch.softmax(model(x),dim=1)[0]
+            with torch.inference_mode():
+                logits = model(x)
+                probabilities = torch.softmax(logits, dim=1)[0]
 
-        idx = int(probabilities.argmax())
-        name = CLASSES[idx]
-        prediction = DISPLAY[name]
-        confidence = float(probabilities[idx])*100
+            idx = int(torch.argmax(probabilities).item())
+            name = CLASSES[idx]
+            prediction = DISPLAY[name]
+            confidence = float(probabilities[idx].item()) * 100
 
-        st.markdown(f"""
-        <div class="result">
-        <p>MOST LIKELY PREDICTION</p>
-        <h2>{prediction}</h2>
-        <p>MODEL CONFIDENCE</p>
-        <div class="score">{confidence:.2f}%</div>
-        </div>
-        """,unsafe_allow_html=True)
+            st.markdown(f"""
+            <div class="result">
+                <p>MOST LIKELY MODEL PREDICTION</p>
+                <h2>{prediction}</h2>
+                <p>MODEL CONFIDENCE (SOFTMAX)</p>
+                <div class="score">{confidence:.2f}%</div>
+            </div>
+            """, unsafe_allow_html=True)
 
-        st.progress(confidence/100)
+            if confidence < 60:
+                st.warning(
+                    "Low model confidence. Please review this result; "
+                    "the model may have difficulty classifying this image."
+                )
+            else:
+                st.info(
+                    "This is the model's highest-scoring class, "
+                    "not a confirmed medical diagnosis."
+                )
 
-        st.download_button(
-            "⬇ Download Report",
-            f"Prediction: {prediction}\nConfidence: {confidence:.2f}%",
-            file_name="MRI_Analysis_Report.txt"
-        )
+            st.markdown("#### Class-wise probability")
+            for class_name, probability in zip(CLASSES, probabilities.tolist()):
+                percentage = probability * 100
+                st.write(f"**{DISPLAY[class_name]}:** {percentage:.2f}%")
+                st.progress(float(probability))
+
+            report_lines = [
+                "Brain Tumor MRI Model - Prediction Report",
+                "",
+                f"Predicted class: {prediction}",
+                f"Model confidence (softmax): {confidence:.2f}%",
+                "",
+                "Class-wise probabilities:"
+            ]
+            for class_name, probability in zip(CLASSES, probabilities.tolist()):
+                report_lines.append(
+                    f"{DISPLAY[class_name]}: {probability * 100:.2f}%"
+                )
+            report_lines += [
+                "",
+                "Important: This output is an AI model prediction for research/testing. "
+                "It is not a medical diagnosis and must be reviewed by a qualified clinician."
+            ]
+
+            st.download_button(
+                "⬇ Download Detailed Report",
+                "\\n".join(report_lines),
+                file_name="MRI_Analysis_Report.txt",
+                mime="text/plain"
+            )
+
+        except Exception as error:
+            st.error(f"Unable to analyze this image: {error}")
 
 st.markdown("---")
 st.caption("Brain Tumor AI | External Testing Platform")
